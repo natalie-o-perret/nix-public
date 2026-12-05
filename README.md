@@ -40,3 +40,5 @@ sudo nixos-rebuild switch --flake .#nixos
 ```
 
 The DMS theme is generated dynamically. GTK, Qt, Zen and Zed consume its generated color files; `Mod+Space`, then `:e`, opens the declarative emoji search.
+
+Home Manager installs the Crimson Kitten wallpaper in `~/Pictures/Wallpapers`. It's the default when DMS has no wallpaper selected. Later selections stay untouched, and the wallpaper picker opens the selected image's folder.

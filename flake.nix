@@ -68,8 +68,62 @@
           name = "Personal";
           children = [
             {
+              name = "VCS";
+              children = [
+                {
+                  name = "Codeberg";
+                  url = "https://codeberg.org/";
+                }
+                {
+                  name = "GitHub";
+                  url = "https://github.com/";
+                }
+                {
+                  name = "GitLab";
+                  url = "https://gitlab.com/";
+                }
+              ];
+            }
+            {
+              name = "AI";
+              children = [
+                {
+                  name = "Claude";
+                  url = "https://claude.ai/";
+                }
+                {
+                  name = "ChatGPT";
+                  url = "https://chatgpt.com/";
+                }
+                {
+                  name = "MiniMax";
+                  url = "https://agent.minimax.io/";
+                }
+              ];
+            }
+            {
               name = "MDN Web Docs";
               url = "https://developer.mozilla.org/";
+            }
+            {
+              name = "Stack Overflow";
+              url = "https://stackoverflow.com/";
+            }
+            {
+              name = "NixOS Search";
+              url = "https://search.nixos.org/";
+            }
+            {
+              name = "Brother_MFC-J1300DW - CUPS 2.4.16";
+              url = "http://localhost:631/printers/Brother_MFC-J1300DW";
+            }
+            {
+              name = "Never SSL";
+              url = "http://neverssl.com/";
+            }
+            {
+              name = "NuPhyIO";
+              url = "https://drive.nuphy.io/#/pressKey";
             }
           ];
         }
@@ -130,6 +184,82 @@
           test -e "$HOME/continued"
           jq -e '."theme-setting" == "system" and .keep == true' "$HOME/.config/Signal/ephemeral.json"
           test "$(stat -c %a "$HOME/.config/Signal/ephemeral.json")" = 600
+          touch "$out"
+        '';
+
+      checks.x86_64-linux.dms-theme =
+        let
+          pkgs = nixpkgs.legacyPackages.x86_64-linux;
+          host = nixpkgs.lib.nixosSystem {
+            system = "x86_64-linux";
+            modules = [ self.nixosModules.default ];
+          };
+          desktop = host.config.home-manager.users.nperret;
+          settings = builtins.head desktop.systemd.user.services.dms.Service.ExecStartPre;
+          theming = builtins.head desktop.systemd.user.services.dms.Service.ExecStartPost;
+        in
+        pkgs.runCommand "dms-theme-test" { } ''
+          set -o pipefail
+          export HOME="$TMPDIR/home"
+          export XDG_DATA_HOME="$HOME/.local/share"
+          export XDG_DATA_DIRS="$TMPDIR/system"
+          export XDG_CONFIG_HOME="$HOME/.config"
+          export XDG_STATE_HOME="$HOME/.local/state"
+          export XDG_CACHE_HOME="$HOME/.cache"
+          ${settings}
+          ${pkgs.jq}/bin/jq -e --arg wallpaper "${desktop.home.homeDirectory}/Pictures/Wallpapers/Crimson Kitten.png" \
+            '.wallpaperPath == $wallpaper and .nightModeEnabled == true' "$XDG_STATE_HOME/dms/session.json"
+          ${pkgs.jq}/bin/jq -e '.currentThemeName == "pink"' "$HOME/.config/dms/settings.json"
+          test -s ${desktop.home.file."Pictures/Wallpapers/Crimson Kitten.png".source}
+          printf '{"wallpaperPath":"/custom/wallpaper.png","keep":true}\n' > "$XDG_STATE_HOME/dms/session.json"
+          ${settings}
+          ${pkgs.jq}/bin/jq -e '.wallpaperPath == "/custom/wallpaper.png" and .keep == true' \
+            "$XDG_STATE_HOME/dms/session.json"
+          test "$(stat -c %a "$XDG_STATE_HOME/dms/session.json")" = 600
+          printf '{"wallpaperPath":"","keep":true}\n' > "$XDG_STATE_HOME/dms/session.json"
+          ${settings}
+          ${pkgs.jq}/bin/jq -e --arg wallpaper "${desktop.home.homeDirectory}/Pictures/Wallpapers/Crimson Kitten.png" \
+            '.wallpaperPath == $wallpaper and .keep == true' "$XDG_STATE_HOME/dms/session.json"
+
+          mkdir -p "$HOME/.config/"{gtk-3.0,gtk-4.0,qt5ct}
+          printf '/* BEGIN DMS OVERRIDE */\n@define-color accent_bg_color #e91e63;\n/* END DMS OVERRIDE */\n' \
+            > "$HOME/.config/gtk-3.0/dank-colors.css"
+          cp "$HOME/.config/gtk-3.0/dank-colors.css" "$HOME/.config/gtk-4.0/dank-colors.css"
+          printf '[ColorScheme]\n' > "$HOME/.config/qt5ct/matugen.conf"
+
+          ${theming} 2>&1 | tee missing-theme.log
+          grep -F 'skipping patch' missing-theme.log
+          grep -F 'Qt colors applied successfully' missing-theme.log
+
+          for theme in adw-gtk3 adw-gtk3-dark; do
+            theme_dir="$XDG_DATA_HOME/themes/$theme/gtk-3.0"
+            mkdir -p "$theme_dir"
+            printf '/* test theme */\n' > "$theme_dir/gtk.css"
+            cp "$theme_dir/gtk.css" "$theme_dir/gtk-dark.css"
+          done
+          ${theming} 2>&1 | tee patched.log
+          grep -F 'GTK3 colors patched successfully' patched.log
+          ${theming} 2>&1 | tee current.log
+          grep -F 'GTK3 colors already current' current.log
+          grep -F 'Qt colors applied successfully' current.log
+
+          theme_css="$XDG_DATA_HOME/themes/adw-gtk3-dark/gtk-3.0/gtk.css"
+          rm "$theme_css"
+          mkdir "$theme_css"
+          sed -i 's/#e91e63/#ff0000/' "$HOME/.config/gtk-3.0/dank-colors.css"
+          status=0
+          ${theming} > failed.log 2>&1 || status=$?
+          test "$status" -eq 1
+          grep -F 'Error: failed to patch' failed.log
+          ! grep -q 'Qt colors applied successfully' failed.log
+
+          printf 'not JSON\n' > "$XDG_STATE_HOME/dms/session.json"
+          cp "$XDG_STATE_HOME/dms/session.json" invalid-session.json
+          if ${settings}; then
+            echo 'Invalid session JSON was accepted' >&2
+            exit 1
+          fi
+          cmp invalid-session.json "$XDG_STATE_HOME/dms/session.json"
           touch "$out"
         '';
 

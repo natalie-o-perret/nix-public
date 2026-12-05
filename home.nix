@@ -34,7 +34,8 @@ let
     hash = "sha256-CY0EifTY0UVc6/FPGVJjEfYEf/8QLsINQmoYYKZYh98=";
   };
 
-  outputScale = 1.5;
+  laptopScale = 1.6;
+  externalScale = 1.4;
   desktopFont = {
     name = "Inter Variable";
     size = 10;
@@ -57,6 +58,22 @@ let
           --replace-fail ':ui/radix-color                        (storage/get :ui/radix-color)' ':ui/radix-color                        (or (storage/get :ui/radix-color) :pink)'
       '';
     });
+
+  # Fetch the same pinned Toolbox build through JetBrains' public download URL.
+  jetbrainsToolbox = pkgs.jetbrains-toolbox.override {
+    fetchzip =
+      args:
+      pkgs.fetchzip (
+        args
+        // {
+          url =
+            builtins.replaceStrings
+              [ "https://download-cdn.jetbrains.com/" ]
+              [ "https://download.jetbrains.com/" ]
+              args.url;
+        }
+      );
+  };
 
   # ponytail: secretui is not in nixpkgs; bump this pinned release when updating.
   secretui = pkgs.rustPlatform.buildRustPackage rec {
@@ -90,6 +107,23 @@ let
     text = ''
       export KIND_EXPERIMENTAL_PROVIDER=podman
       exec ${pkgs.kind}/bin/kind "$@"
+    '';
+  };
+
+  # Zed hands files to its running window without asking niri for focus.
+  zedFocus = pkgs.writeShellApplication {
+    name = "zed-focus";
+    runtimeInputs = [
+      pkgs.jq
+      pkgs.niri
+    ];
+    text = ''
+      ${config.programs.zed-editor.package}/bin/zeditor "$@"
+      # shortcut: picks the most recently focused Zed window, may pick the wrong one with several Zed windows open
+      id=$(niri msg --json windows | jq -r '[.[] | select(.app_id == "dev.zed.Zed")] | max_by([.focus_timestamp.secs, .focus_timestamp.nanos]) | .id // empty')
+      if [ -n "$id" ]; then
+        niri msg action focus-window --id "$id"
+      fi
     '';
   };
 
@@ -152,6 +186,9 @@ let
           done
           ${pkgs.jq}/bin/jq '
             .vivaldi.bookmarks.bar.visible.default = true
+            | .vivaldi.startup.has_seen_welcome_page.default = true
+            | .vivaldi.startup.show_crash_reporting_dialog.default = false
+            | (.vivaldi.panels.state, .vivaldi.panels.window_defaults).default.barVisible = false
             | .vivaldi.homepage.default = "about:blank"
             | .vivaldi.startup.check_is_default.default = false
             | .vivaldi.tabs.new_page.link.default = "blankpage"
@@ -251,9 +288,13 @@ let
           if [[ -f "$session" && "$(${pkgs.jq}/bin/jq -r '.isLightMode // false' "$session")" == "true" ]]; then
             is_light=true
           fi
-          "$shell_dir/scripts/gtk.sh" "$HOME/.config" apply "$is_light" "$shell_dir"
-          "$shell_dir/scripts/gtk.sh" "$HOME/.config" patch "$is_light" "$shell_dir"
-          "$shell_dir/scripts/qt.sh" "$HOME/.config"
+          ${pkgs.bash}/bin/bash "$shell_dir/scripts/gtk.sh" "$HOME/.config" apply "$is_light" "$shell_dir"
+          # gtk.sh returns 2 when no patch is needed and 3 when colours are already current.
+          ${pkgs.bash}/bin/bash "$shell_dir/scripts/gtk.sh" "$HOME/.config" patch "$is_light" "$shell_dir" || {
+            status=$?
+            [[ $status == 2 || $status == 3 ]] || exit "$status"
+          }
+          ${pkgs.bash}/bin/bash "$shell_dir/scripts/qt.sh" "$HOME/.config"
           exit 0
         fi
         sleep 0.1
@@ -261,6 +302,20 @@ let
       echo "DMS theme files were not generated" >&2
       exit 1
     '';
+  };
+
+  dmsDockerManager = pkgs.fetchFromGitHub {
+    owner = "LuckShiba";
+    repo = "DmsDockerManager";
+    rev = "f6f7d94c84510da098980a2bb733137e90f98fd8";
+    hash = "sha256-KEj0d1K0+ZOxbQ9FLzapWZ82i31hbpEHUAOZfJF8IGs=";
+  };
+
+  dmsAiQuotas = pkgs.fetchFromGitHub {
+    owner = "agneswd";
+    repo = "dms-ai-quotas";
+    rev = "b3a4b144ef8ddcbe0aedcfb516f1c986bb64e9f5";
+    hash = "sha256-dKkWyuXKda/b9ynAFADZx1N/0dcjC3JQkGULEmNKces=";
   };
 
   emojiLauncher = pkgs.fetchFromGitHub {
@@ -280,7 +335,7 @@ let
 
   qtFonts.general = ''"${desktopFont.name},${toString desktopFont.size},-1,5,50,0,0,0,0,0"'';
 
-  # DMS has no declarative settings option; enforce desktop integration before it starts.
+  # Merge desktop settings before DMS starts to keep its UI state writable.
   dmsDesktopSettings = pkgs.writeShellScript "dms-desktop-settings" ''
     set -eu
     # Migrate existing settings before creating or updating the new config file.
@@ -295,7 +350,8 @@ let
     tmp="$(${pkgs.coreutils}/bin/mktemp)"
     trap '${pkgs.coreutils}/bin/rm -f "$tmp"' EXIT
     ${pkgs.jq}/bin/jq '
-      .iconThemeDark = "Papirus-Dark"
+      .currentThemeName = "pink"
+      | .iconThemeDark = "Papirus-Dark"
       | .iconThemeLight = "Papirus-Light"
       | .iconThemePerMode = true
       | .fontFamily = "${desktopFont.name}"
@@ -328,22 +384,60 @@ let
           | .fontScale = 1.0
           | .iconScale = 1.0
           | .centerWidgets |= map(select((if type == "string" then . else .id end) as $id | $id != "music" and $id != "weather"))
-          | .rightWidgets |= map(select((if type == "string" then . else .id end) != "exampleEmojiPlugin"))
+          | .rightWidgets |= map(select((if type == "string" then . else .id end) | IN("exampleEmojiPlugin", "enteAuth") | not))
+          # Add plugin widgets once, before Control Center. Later moves or removals are kept.
+          | .rightWidgets |= (
+              . as $widgets
+              | (["dockerManager", "aiQuotas"] - map(if type == "string" then . else .id end)) as $new
+              | (index("controlCenterButton") // length) as $at
+              | $widgets[:$at] + $new + $widgets[$at:]
+            )
         ))
     ' "$settings" > "$tmp"
     ${pkgs.coreutils}/bin/install -m 600 "$tmp" "$settings"
+
+    session_dir="''${XDG_STATE_HOME:-$HOME/.local/state}/dms"
+    session="$session_dir/session.json"
+    ${pkgs.coreutils}/bin/mkdir -p "$session_dir"
+    if [[ ! -f "$session" ]]; then
+      printf '{}\n' > "$session"
+      ${pkgs.coreutils}/bin/chmod 600 "$session"
+    fi
+    ${pkgs.jq}/bin/jq --arg wallpaper "${config.home.homeDirectory}/Pictures/Wallpapers/Crimson Kitten.png" '
+      .wallpaperPath |= if . == null or . == "" then $wallpaper else . end
+      | .nightModeEnabled = true
+    ' "$session" > "$tmp"
+    ${pkgs.coreutils}/bin/install -m 600 "$tmp" "$session"
   '';
 
-  # ponytail: Helium rewrites Web Store URLs. Bump these local CRXs manually.
+  # Helium rewrites Web Store URLs, so serve the pinned Authenticator CRX locally.
   authenticatorCrx = pkgs.fetchurl {
     url = "https://clients2.googleusercontent.com/crx/blobs/Abe5cL458nEmTqOKNQyZ01AEqeK2rOU0Y4XGFmFDAUYexkMFVImzGXDOTGILdb_yUxaSdMsxbq2r0SFYicdcQD-98DAKcpS7uFYOyxsmDbW754CsTbuMNyOVPGfQ00RIAKB3AMZSmuWq5oi9v3bUiQySLMFoNrwVCDJHTg/BHGHOAMAPCDPBOHPHIGOOOADDINPKBAI_8_0_1_0.crx";
     hash = "sha256-zyHVeLo7swr2xMostJXomhMpasoKPhRn2Vc1HXlAu7I=";
   };
 
-  autoScrollCrx = pkgs.fetchurl {
-    url = "https://clients2.googleusercontent.com/crx/blobs/Abe5cL6HYia7ln_elS710xpcr7o2VN-rKhkRUQXDtKLXZkT0PKYmI7K0Vf85MmsM2TSyxSJyTjcpclYalN0K5kGfBqk-MeSCSgqzQKulge3hpWeeSubCAMZSmuVvDe8OSn6A2VDEb4YRzxjhKPf-Aw/OCCJJKGIFPMDGODLPLNACMKEJPDIONAN_4_10_0_0.crx";
-    hash = "sha256-JVJHIv+IZmimuvMbDwWHJ4DnHp+kOvFzo1IbAuhzldU=";
-  };
+  # Chromium browsers rewrite Preferences on exit, so only merge while they're closed.
+  mergeBrowserPrefs =
+    {
+      process,
+      dir,
+      filter,
+      create ? false,
+    }:
+    ''
+      prefs="${config.xdg.configHome}/${dir}/Default/Preferences"
+      if ${pkgs.procps}/bin/pgrep -x ${process} > /dev/null; then
+        echo "${process} is running, skipping its managed preferences" >&2
+      elif [[ -f "$prefs" ]] || ${lib.boolToString create}; then
+        run ${pkgs.coreutils}/bin/mkdir -p "''${prefs%/*}"
+        current="$prefs"
+        [[ -f "$prefs" ]] || current=${pkgs.writeText "empty.json" "{}"}
+        tmp="$(${pkgs.coreutils}/bin/mktemp)"
+        ${pkgs.jq}/bin/jq ${lib.escapeShellArg filter} "$current" > "$tmp"
+        run ${pkgs.coreutils}/bin/install -m 600 "$tmp" "$prefs"
+        ${pkgs.coreutils}/bin/rm -f "$tmp"
+      fi
+    '';
 
   heliumExtensionUpdates = pkgs.writeText "helium-extension-updates.xml" ''
     <?xml version="1.0" encoding="UTF-8"?>
@@ -351,23 +445,18 @@ let
       <app appid="bhghoamapcdpbohphigoooaddinpkbai">
         <updatecheck codebase="file://${authenticatorCrx}" version="8.0.1" />
       </app>
-      <app appid="occjjkgifpmdgodlplnacmkejpdionan">
-        <updatecheck codebase="file://${autoScrollCrx}" version="4.10" />
-      </app>
     </gupdate>
   '';
 
   heliumPolicies = builtins.toJSON (
     (builtins.removeAttrs browserPolicies [ "ExtensionInstallForcelist" ])
     // {
-      ExtensionSettings."bhghoamapcdpbohphigoooaddinpkbai" = {
-        installation_mode = "force_installed";
-        toolbar_pin = "force_pinned";
-        update_url = "file://${heliumExtensionUpdates}";
-      };
-      ExtensionSettings."occjjkgifpmdgodlplnacmkejpdionan" = {
-        installation_mode = "force_installed";
-        update_url = "file://${heliumExtensionUpdates}";
+      ExtensionSettings = (browserPolicies.ExtensionSettings or { }) // {
+        "bhghoamapcdpbohphigoooaddinpkbai" = {
+          installation_mode = "force_installed";
+          toolbar_pin = "force_pinned";
+          update_url = "file://${heliumExtensionUpdates}";
+        };
       };
       ManagedBookmarks = managedBookmarks;
     }
@@ -401,10 +490,7 @@ in
 {
   home.stateVersion = "26.05";
   home.file.".claude/skills/ponytail".source = ponytailPlugin;
-  home.file."Pictures/Wallpapers/Crimson Moon Gothic Vampire Landscape.png" = {
-    force = true;
-    source = ./wallpapers/crimson-moon-gothic-vampire-landscape.png;
-  };
+  home.file."Pictures/Wallpapers/Crimson Kitten.png".source = ./wallpapers/crimson-kitten.png;
   home.sessionVariables.QT_QPA_PLATFORMTHEME_QT6 = "qt6ct";
   systemd.user.sessionVariables.QT_QPA_PLATFORMTHEME_QT6 = "qt6ct";
   xdg.enable = true;
@@ -423,6 +509,8 @@ in
     btop
     bun
     cargo
+    chromedriver
+    chromium
     claude-code
     clojure
     clippy
@@ -432,9 +520,11 @@ in
     dux-images
     dotnet-sdk_10
     earthbuild
+    beamPackages.erlang
     fd
     fira-code
     gcc
+    gleam
     gh
     gimp
     go
@@ -442,15 +532,18 @@ in
     helium
     helix
     herdr
+    inotify-tools
     inter
     jdk
-    jetbrains-toolbox
+    jq
+    jetbrainsToolbox
     jwt-cli
     k0s
     k3s
     karere
     kindPodman
     leiningen
+    libsecret
     logseq
     lsd
     neovim
@@ -461,9 +554,12 @@ in
     oxkerPodman
     pear-desktop
     pdfarranger
+    poppler-utils
     podman-compose
     python3
+    qpdf
     qbittorrent
+    rebar3
     ripgrep
     rustc
     rustfmt
@@ -479,6 +575,7 @@ in
     xwayland-satellite
     yazi
     zig
+    uv
   ];
 
   fonts.fontconfig = {
@@ -709,6 +806,18 @@ in
     };
   };
 
+  # Shadow the packaged entries so menus show one plain "Zed" and "Neovim".
+  xdg.dataFile."applications/dev.zed.Zed.desktop".source =
+    pkgs.runCommand "dev.zed.Zed.desktop" { } ''
+      substitute ${config.programs.zed-editor.package}/share/applications/dev.zed.Zed.desktop $out \
+        --replace-fail 'Exec=zeditor %U' 'Exec=${zedFocus}/bin/zed-focus %U' \
+        --replace-fail 'MimeType=text/plain;' 'MimeType=text/markdown;text/plain;'
+    '';
+  xdg.dataFile."applications/nvim.desktop".source = pkgs.runCommand "nvim.desktop" { } ''
+    substitute ${pkgs.neovim}/share/applications/nvim.desktop $out \
+      --replace-fail 'Name=Neovim wrapper' 'Name=Neovim'
+  '';
+
   xdg.mimeApps = {
     enable = true;
     associations.added."application/pdf" = [
@@ -735,8 +844,17 @@ in
       "image/x-xbitmap" = [ "local.dux.images.desktop" ];
       "image/x-xpixmap" = [ "local.dux.images.desktop" ];
       "inode/directory" = [ "dev.duxlabs.files.desktop" ];
+      "text/markdown" = [ "dev.zed.Zed.desktop" ];
       "text/plain" = [ "dev.zed.Zed.desktop" ];
-    };
+    }
+    // lib.genAttrs [
+      "application/xhtml+xml"
+      "text/html"
+      "x-scheme-handler/about"
+      "x-scheme-handler/http"
+      "x-scheme-handler/https"
+      "x-scheme-handler/unknown"
+    ] (_: [ "helium.desktop" ]);
   };
 
   xdg.terminal-exec = {
@@ -748,6 +866,20 @@ in
     enable = true;
     systemd.enable = true;
   };
+
+  # Keep Dux Calendar out of the bar tray. Merged, so its other UI settings stay writable.
+  systemd.user.services.dcal.Service.ExecStartPre = [
+    "-${pkgs.writeShellScript "dcal-tray-settings" ''
+      set -eu
+      settings="''${XDG_CONFIG_HOME:-$HOME/.config}/dankcal/ui-settings.json"
+      ${pkgs.coreutils}/bin/mkdir -p "''${settings%/*}"
+      [[ -f "$settings" ]] || printf '{}\n' > "$settings"
+      tmp="$(${pkgs.coreutils}/bin/mktemp)"
+      trap '${pkgs.coreutils}/bin/rm -f "$tmp"' EXIT
+      ${pkgs.jq}/bin/jq '.showTrayIcon = false' "$settings" > "$tmp"
+      ${pkgs.coreutils}/bin/install -m 644 "$tmp" "$settings"
+    ''}"
+  ];
 
   programs.dsearch.enable = true;
 
@@ -762,6 +894,29 @@ in
     plugins.monitorSigils = {
       enable = true;
       src = ./monitor-sigils;
+    };
+    plugins.dockerManager = {
+      enable = true;
+      src = dmsDockerManager;
+      settings.dockerBinary = "podman";
+    };
+    # Runs its provider scripts with curl and jq from PATH.
+    plugins.aiQuotas = {
+      enable = true;
+      src = dmsAiQuotas;
+      # Every provider defaults to on.
+      settings = {
+        claudeEnabled = true;
+        codexEnabled = true;
+        copilotEnabled = false;
+        openCodeEnabled = false;
+        zaiEnabled = false;
+        kimiEnabled = false;
+        deepSeekEnabled = false;
+        openRouterEnabled = false;
+        grokEnabled = false;
+        antigravityEnabled = false;
+      };
     };
     quickshell.package = pkgs.quickshell;
     systemd = {
@@ -787,7 +942,11 @@ in
     };
   };
 
-  programs.opencode.enable = true;
+  programs.opencode = {
+    enable = true;
+    # Hosts can add plugins: Nix concatenates this list across modules.
+    settings.plugins = [ "@dietrichgebert/ponytail@5.3.3" ];
+  };
 
   dconf.settings."io/github/tobagin/karere".theme = "system";
 
@@ -807,6 +966,30 @@ in
       ${pkgs.coreutils}/bin/install -m 600 "$tmp" "$settings"
     fi
   '';
+
+  # Skip helium://setup with the "Use defaults" choices.
+  home.activation.heliumOnboarding = lib.hm.dag.entryAfter [ "writeBoundary" ] (mergeBrowserPrefs {
+    process = "helium";
+    dir = "net.imput.helium";
+    create = true;
+    filter = ''
+      .helium.completed_onboarding = true
+      | .helium.services.enabled = true
+      | .helium.services.user_consented = true
+      | .helium.services.schema_version = 1
+    '';
+  });
+
+  # Fresh profiles get these from the patched defaults. This covers profiles that already saved their own.
+  home.activation.vivaldiOutOfTheBox = lib.hm.dag.entryAfter [ "writeBoundary" ] (mergeBrowserPrefs {
+    process = "vivaldi-bin";
+    dir = "vivaldi";
+    filter = ''
+      .vivaldi.startup.has_seen_welcome_page = true
+      | .vivaldi.startup.show_crash_reporting_dialog = false
+      | .vivaldi.panels.window_defaults.barVisible = false
+    '';
+  });
 
   xdg.dataFile = {
     "bash-completion/completions/clj".source = ./carapace-bash-completions.bash;
@@ -836,9 +1019,18 @@ in
     "gtk-3.0/bookmarks".force = true;
     "gtk-3.0/settings.ini".force = true;
     "gtk-4.0/settings.ini".force = true;
+    # kanshi skips re-applying the current profile, so one catch-all profile never scales
+    # hotplugged screens. Docking switches laptop -> docked, which applies the scale.
     "kanshi/config".text = ''
-      profile {
-        ...output "*" scale ${toString outputScale}
+      profile laptop {
+        output eDP-1 scale ${toString laptopScale}
+      }
+      profile docked {
+        output eDP-1 scale ${toString laptopScale}
+        ...output "*" scale ${toString externalScale}
+      }
+      profile external {
+        ...output "*" scale ${toString externalScale}
       }
     '';
     "mimeapps.list".force = true;
@@ -860,26 +1052,21 @@ in
     };
     "zen/smo9aotg.Default Profile/user.js" = {
       force = true;
-      text = ''user_pref("zen.view.use-single-toolbar", false);'';
-    };
-
-    "opencode/opencode.jsonc" = {
-      force = true;
       text = ''
-        // Managed by Home Manager.
-        {
-          "$schema": "https://opencode.ai/config.json",
-          "plugins": ["@dietrichgebert/ponytail@5.3.3"]
-        }
+        user_pref("zen.view.use-single-toolbar", false);
+        user_pref("zen.welcome-screen.seen", true);
       '';
     };
 
-    "opencode/tui.json" = {
+    "opencode/cli.json" = {
       force = true;
       text = ''
         {
-          "$schema": "https://opencode.ai/tui.json",
-          "theme": "system"
+          "$schema": "https://opencode.ai/v2/cli.json",
+          "theme": {
+            "name": "system",
+            "mode": "system"
+          }
         }
       '';
     };

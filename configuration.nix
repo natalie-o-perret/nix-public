@@ -97,6 +97,8 @@ in
     "gtk"
   ];
 
+  # Runs prebuilt Linux binaries that dev tools download, like uv's Python, wheels, Tailwind and Bun.
+  programs.nix-ld.enable = true;
   services.gvfs.enable = true;
   services.tumbler.enable = true;
   services.udisks2.enable = true;
@@ -146,7 +148,13 @@ in
     users.nperret = import ./home.nix;
   };
 
+  # pkexec refuses to run when $SHELL is missing from /etc/shells.
+  environment.shells = [ pkgs.nushell ];
+
+  programs.partition-manager.enable = true;
+
   environment.systemPackages = with pkgs; [
+    bind.dnsutils
     vim
     wget
   ];

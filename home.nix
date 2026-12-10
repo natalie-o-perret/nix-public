@@ -466,10 +466,10 @@ let
   helium =
     let
       pname = "helium";
-      version = "0.16.1.1";
+      version = "0.23.1.1";
       src = pkgs.fetchurl {
         url = "https://github.com/imputnet/helium-linux/releases/download/${version}/helium-${version}-x86_64.AppImage";
-        hash = "sha256-KZFPd7RdwbDQ/hDXgV4bZKytO+4dtyig7ctDzIj20ng=";
+        hash = "sha256-wnixBfFwhBQCVGAizUwTXXyxfsbfLhK9olcHcfwMsLY=";
       };
       contents = pkgs.appimageTools.extract { inherit pname version src; };
     in

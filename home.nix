@@ -561,6 +561,7 @@ in
     qbittorrent
     rebar3
     ripgrep
+    roc
     rustc
     rustfmt
     secretui

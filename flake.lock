@@ -109,6 +109,30 @@
         "type": "github"
       }
     },
+    "dux-extras": {
+      "inputs": {
+        "dux-qml-common": [
+          "dux-files",
+          "dank-qml-common"
+        ],
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1796956977,
+        "narHash": "sha256-21PDT5VeE1VEXQsDvyWXCxUaaeeNnjJp64PxpX7XR/w=",
+        "owner": "natalie-o-perret",
+        "repo": "dux-extras",
+        "rev": "22cc54377dcbf172970fcee9af74413f034913a4",
+        "type": "github"
+      },
+      "original": {
+        "owner": "natalie-o-perret",
+        "repo": "dux-extras",
+        "type": "github"
+      }
+    },
     "dux-files": {
       "inputs": {
         "dank-qml-common": "dank-qml-common_3",
@@ -267,6 +291,7 @@
       "inputs": {
         "dms": "dms",
         "dux-calendar": "dux-calendar",
+        "dux-extras": "dux-extras",
         "dux-files": "dux-files",
         "dux-gop": "dux-gop",
         "dux-greeter": "dux-greeter",

@@ -1,0 +1,234 @@
+# yaml-language-server: $schema=https://carapace.sh/schemas/command.json
+name: roc
+description: Run, build and test Roc code
+flags:
+  --opt=: Execution mode
+  --specialize=: Use lambda-set specialization
+  --target=: Target to compile for
+  --no-cache: Disable compilation and executable caches
+  --no-color: Do not use ANSI escape codes in CLI output
+  -j, --jobs=: Max worker threads for parallel compilation
+  --replace-dep=: Load a replacement wherever a dependency declares this source
+  --max-package-mb=: Per-package decompressed size limit in MB
+  --max-transitive-mb=: Combined size limit in MB for transitive packages
+  -h, --help: Print help
+completion:
+  flag:
+    opt: &opt [dev, interpreter, speed, size]
+    specialize: &specialize [yes, no]
+    target: &target [x64musl, arm64musl, arm32musl, x64glibc, x64linux, arm64linux, arm64glibc, arm32linux, x64mac, arm64mac, x64win, arm64win, x64mingw, arm64mingw, x64freebsd, x64openbsd, x64netbsd, x64elf, wasm32]
+    replace-dep: &roc_files ["$files([.roc])"]
+commands:
+  - name: run
+    description: Run a .roc file, a bundle URL, or an installed shorthand
+    flags:
+      --opt=: Execution mode
+      --specialize=: Use lambda-set specialization
+      --target=: Target to compile for
+      --no-cache: Disable compilation and executable caches
+      -j, --jobs=: Max worker threads for parallel compilation
+      -h, --help: Print help
+    completion:
+      flag:
+        opt: *opt
+        specialize: *specialize
+        target: *target
+      positional:
+        - *roc_files
+  - name: install
+    description: Install a Roc app or glue spec from a bundle URL under a shorthand name
+    flags:
+      -j, --jobs=: Max worker threads for the install-time build
+      --max-package-mb=: Per-package decompressed size limit in MB
+      --max-transitive-mb=: Combined size limit in MB for transitive packages
+      -h, --help: Print help
+  - name: build
+    description: Build a binary from the given .roc file, but don't run it
+    flags:
+      --output=: Path to the output binary
+      --opt=: Build mode
+      --specialize=: Use lambda-set specialization
+      --target=: Target to compile for
+      --debug: Include debug information in the output binary
+      --fuzz: Add libFuzzer coverage instrumentation
+      --keep-temp: Keep temporary directories created during build
+      --verbose: Enable verbose output including cache statistics
+      --timings: Show how long each compilation phase took
+      --no-cache: Disable compilation caching
+      --watch: Rebuild when source inputs change
+      -j, --jobs=: Max worker threads for parallel compilation
+      --wasm-memory=: Initial memory size for WASM targets in bytes
+      --wasm-stack-size=: Stack size for WASM targets in bytes
+      --replace-dep=: Load a replacement wherever a dependency declares this source
+      --max-package-mb=: Per-package decompressed size limit in MB
+      --max-transitive-mb=: Combined size limit in MB for transitive packages
+      -h, --help: Print help
+    completion:
+      flag:
+        output: ["$files"]
+        opt: *opt
+        specialize: *specialize
+        target: *target
+        replace-dep: *roc_files
+      positional:
+        - *roc_files
+  - name: bundle
+    description: Bundle .roc files into a compressed archive
+    flags:
+      --output-dir=: Directory to output the bundle to
+      --compression=: Compression level (1-22)
+      -h, --help: Print help
+    completion:
+      flag:
+        output-dir: ["$directories"]
+      positionalany: *roc_files
+  - name: unbundle
+    description: Extract files from compressed .tar.zst archives
+    flags:
+      -h, --help: Print help
+    completion:
+      positionalany: ["$files([.tar.zst])"]
+  - name: test
+    description: Run all top-level expects in a module and its dependencies
+    flags:
+      --opt=: Execution mode
+      --specialize=: Use lambda-set specialization
+      --main=: The main app or package module to resolve dependencies from
+      --verbose: Show individual test results
+      --timings: Show how long each phase took
+      --no-cache: Disable compilation caching, force re-run all tests
+      --watch: Re-run when source inputs change
+      -j, --jobs=: Max worker threads for parallel compilation
+      --replace-dep=: Load a replacement wherever a dependency declares this source
+      --max-package-mb=: Per-package decompressed size limit in MB
+      --max-transitive-mb=: Combined size limit in MB for transitive packages
+      -h, --help: Print help
+    completion:
+      flag:
+        opt: *opt
+        specialize: *specialize
+        main: *roc_files
+        replace-dep: *roc_files
+      positional:
+        - *roc_files
+  - name: repl
+    description: Launch the interactive Read Eval Print Loop
+  - name: fmt
+    description: Format .roc files, or the .roc files in a directory
+    flags:
+      --check: Check that files are formatted
+      --stdin: Format code from stdin, output to stdout
+      -h, --help: Print help
+    completion:
+      positionalany: ["$files([.roc])", "$directories"]
+  - name: glue
+    description: Generate native glue code from a Roc platform
+    flags:
+      --opt=: Execution mode for the glue spec
+      --specialize=: Use lambda-set specialization
+      --no-cache: Disable compilation caching
+      -h, --help: Print help
+    completion:
+      flag:
+        opt: *opt
+        specialize: *specialize
+      positional:
+        - *roc_files
+        - ["$directories"]
+        - *roc_files
+  - name: version
+    description: Print the Roc compiler's version
+  - name: check
+    description: Check the code for problems, but don't build or run it
+    flags:
+      --main=: The main app or package module to resolve dependencies from
+      --time: Print timing information for each compilation phase
+      --timings: Show how long each compilation phase took
+      --no-cache: Disable caching
+      --verbose: Enable verbose output including cache statistics
+      --watch: Re-run when source inputs change
+      -j, --jobs=: Max worker threads for parallel compilation
+      --replace-dep=: Load a replacement wherever a dependency declares this source
+      --max-package-mb=: Per-package decompressed size limit in MB
+      --max-transitive-mb=: Combined size limit in MB for transitive packages
+      -h, --help: Print help
+    completion:
+      flag:
+        main: *roc_files
+        replace-dep: *roc_files
+      positional:
+        - *roc_files
+  - name: docs
+    description: Generate documentation for a Roc package or platform
+    flags:
+      --main=: The main app or package module to resolve dependencies from
+      --output=: Output directory for generated documentation
+      --serve: Start an HTTP server to view the documentation
+      --search-config=: Add search categories and terms from a TSV file
+      --with-lang-ref: Include the language reference articles
+      --builtins: Document the builtins of this compiler
+      --time: Print timing information for each compilation phase
+      --no-cache: Disable caching
+      --verbose: Enable verbose output including cache statistics
+      --replace-dep=: Load a replacement wherever a dependency declares this source
+      --max-package-mb=: Per-package decompressed size limit in MB
+      --max-transitive-mb=: Combined size limit in MB for transitive packages
+      -h, --help: Print help
+    completion:
+      flag:
+        main: *roc_files
+        output: ["$directories"]
+        search-config: ["$files([.tsv])"]
+        replace-dep: *roc_files
+      positional:
+        - *roc_files
+  - name: loc
+    description: Count lines of Roc source across the import graph
+    flags:
+      --no-cache: Disable source import caching
+      --replace-dep=: Load a replacement wherever a dependency declares this source
+      --max-package-mb=: Per-package decompressed size limit in MB
+      --max-transitive-mb=: Combined size limit in MB for transitive packages
+      -h, --help: Print help
+    completion:
+      flag:
+        replace-dep: *roc_files
+      positional:
+        - *roc_files
+  - name: deps
+    description: Print the dependency tree of a Roc app, package, or platform
+    flags:
+      --replace-dep=: Load a replacement wherever a dependency declares this source
+      --max-package-mb=: Per-package decompressed size limit in MB
+      --max-transitive-mb=: Combined size limit in MB for transitive packages
+      -h, --help: Print help
+    completion:
+      flag:
+        replace-dep: *roc_files
+      positional:
+        - *roc_files
+  - name: bump
+    description: Report the semver bump a package's API change requires
+    flags:
+      --old=: The previous package version
+      --old-version=: The previous version number
+      --expect=: Fail unless this version bumps far enough
+      --no-cache: Disable caching
+      --verbose: Enable verbose output
+      --max-package-mb=: Per-package decompressed size limit in MB
+      --max-transitive-mb=: Combined size limit in MB for transitive packages
+      -h, --help: Print help
+    completion:
+      flag:
+        old: ["$files([.roc, .tar.zst])", "$directories"]
+      positional:
+        - *roc_files
+  - name: experimental-lsp
+    description: Start the experimental language server
+  - name: help
+    description: Print help for a command
+    completion:
+      positional:
+        - [run, install, build, bundle, unbundle, test, repl, fmt, glue, version, check, docs, loc, deps, bump, experimental-lsp, licenses]
+  - name: licenses
+    description: Print license info for Roc and the projects it uses

@@ -1017,6 +1017,7 @@ in
     "carapace/specs/lein.yaml".source = ./carapace-lein.yaml;
     "carapace/specs/lsd.yaml".source = ./carapace-lsd.yaml;
     "carapace/specs/odin.yaml".source = ./carapace-odin.yaml;
+    "carapace/specs/roc.yaml".source = ./carapace-roc.yaml;
     "gtk-3.0/bookmarks".force = true;
     "gtk-3.0/settings.ini".force = true;
     "gtk-4.0/settings.ini".force = true;

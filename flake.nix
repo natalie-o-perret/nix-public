@@ -24,6 +24,13 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
+    dux-extras = {
+      url = "github:natalie-o-perret/dux-extras";
+      inputs.nixpkgs.follows = "nixpkgs";
+      # Same shared QML as Dux Files, so Images keeps matching it.
+      inputs.dux-qml-common.follows = "dux-files/dank-qml-common";
+    };
+
     dux-gop = {
       url = "github:duxlabs-dev/dux-gop/v2.1.1";
       inputs.nixpkgs.follows = "nixpkgs";
@@ -50,6 +57,7 @@
     {
       dms,
       dux-calendar,
+      dux-extras,
       dux-files,
       dux-gop,
       dux-greeter,
@@ -286,7 +294,8 @@
               # Keep the desktop's Qt stack while supplying DMS's required Go patch version.
               dms-shell = dms.lib.mkDmsShell (final // { go_1_27 = aiPackages.go_1_27; });
               dux-files = dux-files.lib.mkDfiles (final // { go_1_27 = aiPackages.go_1_27; });
-              dux-images = final.callPackage ./image-viewer {
+              dux-animations = dux-extras.packages.${final.stdenv.hostPlatform.system}.dux-animations;
+              dux-images = final.callPackage "${dux-extras}/apps/dux-images" {
                 dcommon = dux-files.inputs.dank-qml-common;
               };
               opencode = aiPackages.opencode;

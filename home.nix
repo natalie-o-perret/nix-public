@@ -891,9 +891,9 @@ in
       enable = true;
       src = emojiLauncher;
     };
-    plugins.monitorSigils = {
+    plugins.duxAnimations = {
       enable = true;
-      src = ./monitor-sigils;
+      src = "${pkgs.dux-animations}/share/dms/plugins/duxAnimations";
     };
     plugins.dockerManager = {
       enable = true;
@@ -931,7 +931,7 @@ in
   };
 
   systemd.user.services.dms = {
-    Unit.X-Restart-Triggers = [ "${./monitor-sigils}" ];
+    Unit.X-Restart-Triggers = [ "${pkgs.dux-animations}" ];
     Service = {
       Environment = [
         "XCURSOR_THEME=Bibata-Modern-Ice"

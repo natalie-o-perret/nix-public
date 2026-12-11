@@ -3,6 +3,7 @@
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
     opencode-nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
     signal-nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
+    roc-nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
 
     home-manager = {
       url = "github:nix-community/home-manager";
@@ -65,6 +66,7 @@
       home-manager,
       nixpkgs,
       opencode-nixpkgs,
+      roc-nixpkgs,
       self,
       signal-nixpkgs,
       zen-browser,
@@ -299,6 +301,8 @@
                 dcommon = dux-files.inputs.dank-qml-common;
               };
               opencode = aiPackages.opencode;
+              # Roc 0.1.0 without moving the desktop package set.
+              roc = roc-nixpkgs.legacyPackages.${final.stdenv.hostPlatform.system}.roc;
               # Update Signal without moving the desktop package set.
               signal-desktop = signal-nixpkgs.legacyPackages.${final.stdenv.hostPlatform.system}.signal-desktop;
             }
